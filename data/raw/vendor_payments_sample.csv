@@ -2,3 +2,6 @@ Entry ID,Entry Date,Payee,Amount,Category,Account,Cost Center,Reference,Descript
 L9001,2025-12-02,Amazon,48.27,Office Supplies,6100,IT,,Amazon purchase
 L9002,2025-12-03,Uber,17.90,Travel,6200,Sales,,Ride to client
 L9003,2025-12-05,Starbucks,6.45,Meals,6300,Sales,,Coffee
+L9004,2025-12-11,Staples,129.99,Office Supplies,6100,Ops,,Toner
+L9005,2025-12-15,Delta Air Lines,612.40,Travel,6200,Sales,,Conference travel
+L9006,2025-12-16,Adobe,59.99,Software,6400,IT,,Monthly subscription

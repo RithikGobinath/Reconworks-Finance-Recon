@@ -221,13 +221,27 @@ policy_rules_path   = "data/reference/policy_rules.csv"
 [matching]
 date_window_days = 3
 amount_tolerance_cents = 0
-min_score = 0.85
+min_score = 0.80
 low_confidence_threshold = 0.90
 
 vendor_weight = 0.6
 date_weight = 0.3
 amount_weight = 0.1
+date_similarity_floor = 0.5
 ```
+
+`date_similarity_floor` is the share of the date weight a pair keeps at the edge of the date window. With the defaults, an exact vendor and amount match scores 1.00 on the same day, 0.95 one day apart, 0.90 two days apart and 0.85 three days apart. The three-day case is matched but listed as a low-confidence match for review.
+
+> Keep `min_score` at or below `vendor_weight + date_weight × date_similarity_floor + amount_weight`. Otherwise exact matches near the edge of the date window can never be matched, even though the window allows them.
+
+### Review queue
+
+```toml
+[exceptions]
+include_info_flags = false
+```
+
+Informational QA flags (weekend charges, `info`-level policy rules) are always written to `qa_flags` and the Excel QA sheet. They only appear in the exceptions review list when this is `true`.
 
 ### Power Query publisher (optional)
 
@@ -310,23 +324,23 @@ Includes:
 **Output tables:** `match_candidates`, `matches`, `matching_runs`
 
 Matching logic (high level):
-1. **Block** to reduce candidates:
-   - only consider items within `date_window_days`
-   - only consider items within `amount_tolerance_cents`
+1. **Block** to reduce candidates, using joins rather than a row-by-row scan:
+   - join transactions and payments on amount (or on amount buckets when `amount_tolerance_cents > 0`)
+   - keep only pairs within `date_window_days`
 2. Compute vendor similarity using RapidFuzz `token_set_ratio`
 3. Compute a weighted score:
    - vendor similarity (0–1)
-   - date similarity (0–1)
+   - date similarity (1.0 on the same day, falling to `date_similarity_floor` at the edge of the window)
    - amount similarity (0–1)
 4. Greedy one-to-one selection:
-   - highest score wins
+   - highest score wins (ties go to higher vendor similarity, then the closer date)
    - each txn and each payment can only match once
 
 ### Stage 8 — Exceptions → Action queue
 **Output tables:** `exceptions`, `exception_runs`
 
 Exceptions are created from:
-- QA flags
+- QA flags (except `info`-level flags, unless `include_info_flags = true`)
 - unmatched transactions
 - unmatched vendor payments
 - low-confidence matches (`match_score < low_confidence_threshold`)
@@ -416,12 +430,37 @@ Run the unit tests:
 pytest -q
 ```
 
+CI runs the tests on Python 3.10–3.13, runs every stage end to end on the sample data, and runs the matching benchmark below with a 97% precision and recall floor.
+
+---
+
+## Matching benchmark
+
+`scripts/benchmark_matching.py` generates synthetic card transactions and ledger entries where the correct pairs are known, runs stages 1–8 in a temporary folder and reports precision, recall and timings:
+
+```bash
+python scripts/benchmark_matching.py --rows 1000 5000 20000 --out benchmark.json
+```
+
+The synthetic data has vendor spellings that differ between the two sides (some covered by alias rules, some not), payments posted 0–3 days after the transaction, items missing on either side, and recurring same-vendor, same-amount charges as decoys.
+
+Results on a 2-core Linux machine, Python 3.13 (full output in `docs/benchmarks/`):
+
+| Rows per side | Version | Precision | Recall | Matching time | Stages 1–8 total |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | v1.0.0 | 99.2% | 70.4% | 1.8 s | 2.8 s |
+| 1,000 | v1.1.0 | 98.9% | 98.8% | 0.02 s | 0.24 s |
+| 20,000 | v1.0.0 | 99.3% | 70.7% | 37.2 s | 48.6 s |
+| 20,000 | v1.1.0 | 99.3% | 99.1% | 0.35 s | 3.6 s |
+| 100,000 | v1.1.0 | 98.9% | 98.7% | 2.0 s | 21.2 s |
+
+v1.0.0 missed every exact match posted two or more days late because of how the date score and `min_score` interacted, and it compared each transaction against every payment. Results vary by a few tenths of a percent between runs, because ties are broken by record IDs that include the random batch ID. The data is synthetic, so treat these as a regression check, not a prediction for real exports.
+
 ---
 
 ## Notes / limitations (honest + helpful)
 
-- This is intentionally built for “finance ops scale” (thousands to low millions of rows).  
-  If you need huge volumes, the exact same stages can be migrated to a warehouse.
+- Built for team-sized monthly volumes: the benchmark runs 100,000 rows per side through stages 1–8 in about 20 seconds. Much larger volumes would be better served by running the same stages in a database or warehouse.
 - Matching is currently one-to-one. Partial payments or many-to-one invoice splits are a logical next upgrade.
 
 ---

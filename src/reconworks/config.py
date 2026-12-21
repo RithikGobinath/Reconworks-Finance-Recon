@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-import tomllib
+try:  # Python 3.11+
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List
@@ -21,11 +24,18 @@ class SourceConfig:
 class MatchingConfig:
     date_window_days: int = 3
     amount_tolerance_cents: int = 0
-    min_score: float = 0.85
+    min_score: float = 0.80
     low_confidence_threshold: float = 0.90
     vendor_weight: float = 0.6
     date_weight: float = 0.3
     amount_weight: float = 0.1
+    date_similarity_floor: float = 0.5
+
+@dataclass(frozen=True)
+class ExceptionsConfig:
+    # Informational QA flags (e.g. weekend charges) stay in qa_flags but are left out
+    # of the review queue unless this is turned on.
+    include_info_flags: bool = False
 
 @dataclass(frozen=True)
 class ReportingConfig:
@@ -49,6 +59,7 @@ class ProjectConfig:
     vendor_aliases_path: str
     policy_rules_path: str
     matching: MatchingConfig
+    exceptions: ExceptionsConfig
     reporting: ReportingConfig
     excel: ExcelConfig
     powerquery: PowerQueryConfig
@@ -64,6 +75,7 @@ def load_config(config_path: str | Path) -> ProjectConfig:
     sources_raw = data.get("sources", {})
     reference = data.get("reference", {})
     matching_raw = data.get("matching", {})
+    exceptions_raw = data.get("exceptions", {})
     reporting_raw = data.get("reporting", {})
     excel_raw = data.get("excel", {})
     powerquery_raw = data.get("powerquery", {})
@@ -85,11 +97,16 @@ def load_config(config_path: str | Path) -> ProjectConfig:
     matching = MatchingConfig(
         date_window_days=int(matching_raw.get("date_window_days", 3)),
         amount_tolerance_cents=int(matching_raw.get("amount_tolerance_cents", 0)),
-        min_score=float(matching_raw.get("min_score", 0.85)),
+        min_score=float(matching_raw.get("min_score", 0.80)),
         low_confidence_threshold=float(matching_raw.get("low_confidence_threshold", 0.90)),
         vendor_weight=float(matching_raw.get("vendor_weight", 0.6)),
         date_weight=float(matching_raw.get("date_weight", 0.3)),
         amount_weight=float(matching_raw.get("amount_weight", 0.1)),
+        date_similarity_floor=float(matching_raw.get("date_similarity_floor", 0.5)),
+    )
+
+    exceptions = ExceptionsConfig(
+        include_info_flags=bool(exceptions_raw.get("include_info_flags", False)),
     )
 
     reporting = ReportingConfig(
@@ -113,6 +130,7 @@ def load_config(config_path: str | Path) -> ProjectConfig:
         vendor_aliases_path=str(reference.get("vendor_aliases_path", "data/reference/vendor_aliases.csv")),
         policy_rules_path=str(reference.get("policy_rules_path", "data/reference/policy_rules.csv")),
         matching=matching,
+        exceptions=exceptions,
         reporting=reporting,
         excel=excel,
         powerquery=powerquery,

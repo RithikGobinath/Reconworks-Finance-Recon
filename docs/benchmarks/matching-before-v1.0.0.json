@@ -1,0 +1,80 @@
+[
+  {
+    "true_pairs": 905,
+    "matched_pairs": 642,
+    "correct_pairs": 637,
+    "precision": 0.9922,
+    "recall": 0.7039,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 20,
+      "DUPLICATE_LIKELY": 12,
+      "UNMATCHED_TRANSACTION": 358,
+      "UNMATCHED_VENDOR_PAYMENT": 313,
+      "WEEKEND_TRANSACTION": 269
+    },
+    "rows_per_side": 1000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.039,
+      "map": 0.015,
+      "clean": 0.707,
+      "normalize": 0.063,
+      "model": 0.067,
+      "qa": 0.042,
+      "match": 1.819,
+      "exceptions": 0.055
+    }
+  },
+  {
+    "true_pairs": 4519,
+    "matched_pairs": 3249,
+    "correct_pairs": 3230,
+    "precision": 0.9942,
+    "recall": 0.7148,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 97,
+      "DUPLICATE_LIKELY": 36,
+      "UNMATCHED_TRANSACTION": 1751,
+      "UNMATCHED_VENDOR_PAYMENT": 1520,
+      "WEEKEND_TRANSACTION": 1482
+    },
+    "rows_per_side": 5000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.248,
+      "map": 0.076,
+      "clean": 2.28,
+      "normalize": 0.145,
+      "model": 0.177,
+      "qa": 0.094,
+      "match": 6.567,
+      "exceptions": 0.183
+    }
+  },
+  {
+    "true_pairs": 18013,
+    "matched_pairs": 12835,
+    "correct_pairs": 12740,
+    "precision": 0.9926,
+    "recall": 0.7073,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 390,
+      "DUPLICATE_LIKELY": 152,
+      "UNMATCHED_TRANSACTION": 7165,
+      "UNMATCHED_VENDOR_PAYMENT": 6178,
+      "WEEKEND_TRANSACTION": 5754
+    },
+    "rows_per_side": 20000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.691,
+      "map": 0.181,
+      "clean": 7.805,
+      "normalize": 0.59,
+      "model": 0.828,
+      "qa": 0.36,
+      "match": 37.223,
+      "exceptions": 0.896
+    }
+  }
+]
