@@ -26,13 +26,17 @@ def build_exceptions(
     fact_vendor_payments: pd.DataFrame,
     matches: pd.DataFrame,
     low_conf_threshold: float,
+    include_info_flags: bool = False,
 ) -> pd.DataFrame:
     created_at = utc_now_iso()
     rows = []
 
-    # 1) QA flags -> exceptions
+    # 1) QA flags -> exceptions (informational flags stay in qa_flags only, by default)
     if qa_flags is not None and not qa_flags.empty:
-        for _, r in qa_flags.iterrows():
+        review_flags = qa_flags
+        if not include_info_flags and "severity" in qa_flags.columns:
+            review_flags = qa_flags[qa_flags["severity"].fillna("").astype(str).str.lower() != "info"]
+        for _, r in review_flags.iterrows():
             rid = str(r.get("record_id") or "")
             rtype = str(r.get("record_type") or "")
             code = str(r.get("flag_code") or "QA_FLAG")
@@ -158,6 +162,7 @@ def exceptions_all(repo_root: Path, cfg: ProjectConfig, batch_id: Optional[str] 
         fact_vendor_payments=fp,
         matches=matches,
         low_conf_threshold=cfg.matching.low_confidence_threshold,
+        include_info_flags=cfg.exceptions.include_info_flags,
     )
 
     delete_where_batch(conn, "exceptions", b)

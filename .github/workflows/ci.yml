@@ -9,6 +9,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
@@ -19,6 +20,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
 
       - name: Install dependencies
         run: |
@@ -27,5 +29,24 @@ jobs:
           pip install -e .
 
       - name: Run tests
+        run: pytest -q
+
+      - name: Run the full pipeline on the sample data
         run: |
-          pytest -q
+          python -m reconworks init-sample-data
+          for stage in ingest map clean normalize model qa match exceptions report; do
+            python -m reconworks "$stage" --config config.toml --export-csv
+          done
+          python -m reconworks build-excel --config config.toml
+          python -m reconworks publish-pq --config config.toml
+          test -s out/excel/recon_dashboard.xlsx
+
+      - name: Matching benchmark (synthetic labeled data)
+        run: python scripts/benchmark_matching.py --rows 1000 5000 --min-precision 0.97 --min-recall 0.97 --out benchmark.json
+
+      - name: Upload benchmark results
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: matching-benchmark
+          path: benchmark.json

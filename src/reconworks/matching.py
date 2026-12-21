@@ -35,26 +35,53 @@ def _vendor_similarity(a: str, b: str) -> float:
     return float(fuzz.token_set_ratio(a, b)) / 100.0
 
 def _score(vendor_sim: float, date_diff_days: int, date_window_days: int, amount_diff_cents: int, amount_tolerance_cents: int,
-           w_vendor: float, w_date: float, w_amount: float) -> float:
+           w_vendor: float, w_date: float, w_amount: float, date_similarity_floor: float = 0.5) -> float:
+    """Weighted similarity score in [0, 1].
+
+    Candidates have already passed blocking (date window and amount tolerance), so a
+    date inside the window keeps at least ``date_similarity_floor`` of the date weight.
+    Without the floor, a payment with the exact vendor and amount that posts 2-3 days
+    after the transaction could never reach a typical ``min_score``.
+    """
+    floor = min(max(float(date_similarity_floor), 0.0), 1.0)
     if date_window_days <= 0:
         date_sim = 1.0 if date_diff_days == 0 else 0.0
     else:
-        date_sim = max(0.0, 1.0 - (abs(date_diff_days) / float(date_window_days)))
+        frac = min(abs(date_diff_days) / float(date_window_days), 1.0)
+        date_sim = 1.0 - (1.0 - floor) * frac
+
     if amount_tolerance_cents <= 0:
         amount_sim = 1.0 if amount_diff_cents == 0 else 0.0
     else:
         amount_sim = max(0.0, 1.0 - (abs(amount_diff_cents) / float(amount_tolerance_cents)))
+
     score = (w_vendor * vendor_sim) + (w_date * date_sim) + (w_amount * amount_sim)
     return float(round(score, 6))
+
 
 def _match_type(vendor_sim: float, date_diff_days: int, amount_diff_cents: int) -> str:
     if vendor_sim >= 0.999 and date_diff_days == 0 and amount_diff_cents == 0:
         return "exact"
-    if vendor_sim >= 0.999 and amount_diff_cents == 0 and abs(date_diff_days) <= 1:
+    if vendor_sim >= 0.999 and amount_diff_cents == 0:
+        # Same vendor and amount, posted on a different day inside the date window.
         return "date_window"
     if vendor_sim >= 0.90 and amount_diff_cents == 0:
         return "vendor_fuzzy"
     return "weak"
+
+
+CANDIDATE_COLUMNS = ["batch_id", "txn_id", "pay_id", "vendor_sim", "date_diff_days", "amount_diff_cents", "score"]
+
+
+def _prepare(df: pd.DataFrame, id_col: str) -> pd.DataFrame:
+    out = df[[id_col, "vendor_canonical", "date", "amount_cents"]].copy()
+    out["date_dt"] = _to_dt(out["date"])
+    out["amount_cents"] = pd.to_numeric(out["amount_cents"], errors="coerce")
+    out = out.dropna(subset=["date_dt", "amount_cents"])
+    out["amount_cents"] = out["amount_cents"].astype("int64")
+    out["vendor_canonical"] = out["vendor_canonical"].fillna("").astype(str)
+    return out
+
 
 def build_candidates(
     batch_id: str,
@@ -65,89 +92,97 @@ def build_candidates(
     w_vendor: float,
     w_date: float,
     w_amount: float,
+    date_similarity_floor: float = 0.5,
 ) -> pd.DataFrame:
+    """Return every transaction/payment pair that passes blocking, with its score.
+
+    Blocking is done with joins instead of a row-by-row scan: pairs are joined on the
+    amount (or on amount buckets when a tolerance is set) and then filtered by the date
+    window, so work grows with the number of plausible pairs, not with
+    transactions x payments.
+    """
     if fact_transactions.empty or fact_vendor_payments.empty:
-        return pd.DataFrame(columns=[
-            "batch_id","txn_id","pay_id","vendor_sim","date_diff_days","amount_diff_cents","score"
-        ])
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
 
-    tx = fact_transactions.copy()
-    pay = fact_vendor_payments.copy()
+    tx = _prepare(fact_transactions, "txn_id")
+    pay = _prepare(fact_vendor_payments, "pay_id")
+    if tx.empty or pay.empty:
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
 
-    tx["date_dt"] = _to_dt(tx["date"])
-    pay["date_dt"] = _to_dt(pay["date"])
+    tol = max(int(amount_tolerance_cents), 0)
+    if tol == 0:
+        pairs = tx.merge(pay, on="amount_cents", suffixes=("_t", "_p"))
+        pairs["amount_cents_t"] = pairs["amount_cents"]
+        pairs["amount_cents_p"] = pairs["amount_cents"]
+    else:
+        width = tol + 1
+        tx = tx.assign(_bucket=tx["amount_cents"] // width)
+        pay = pay.assign(_bucket=pay["amount_cents"] // width)
+        pay_near = pd.concat([pay.assign(_bucket=pay["_bucket"] + k) for k in (-1, 0, 1)], ignore_index=True)
+        pairs = tx.merge(pay_near, on="_bucket", suffixes=("_t", "_p"))
+        pairs = pairs[(pairs["amount_cents_p"] - pairs["amount_cents_t"]).abs() <= tol]
 
-    tx = tx.dropna(subset=["date_dt", "amount_cents"])
-    pay = pay.dropna(subset=["date_dt", "amount_cents"])
+    if pairs.empty:
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
 
-    rows = []
-    for _, t in tx.iterrows():
-        t_amount = int(t["amount_cents"])
-        t_date = t["date_dt"]
-        # blocking filter
-        p = pay
-        if date_window_days > 0:
-            lo = t_date - pd.Timedelta(days=date_window_days)
-            hi = t_date + pd.Timedelta(days=date_window_days)
-            p = p[(p["date_dt"] >= lo) & (p["date_dt"] <= hi)]
-        if amount_tolerance_cents == 0:
-            p = p[p["amount_cents"].astype(int) == t_amount]
-        else:
-            p = p[(p["amount_cents"].astype(int) - t_amount).abs() <= amount_tolerance_cents]
+    pairs = pairs.copy()
+    pairs["date_diff_days"] = (pairs["date_dt_p"] - pairs["date_dt_t"]).dt.days.astype("int64")
+    if date_window_days > 0:
+        pairs = pairs[pairs["date_diff_days"].abs() <= int(date_window_days)]
+    if pairs.empty:
+        return pd.DataFrame(columns=CANDIDATE_COLUMNS)
 
-        if p.empty:
-            continue
+    pairs["amount_diff_cents"] = (pairs["amount_cents_p"] - pairs["amount_cents_t"]).astype("int64")
+    pairs["vendor_sim"] = [
+        _vendor_similarity(a, b)
+        for a, b in zip(pairs["vendor_canonical_t"].tolist(), pairs["vendor_canonical_p"].tolist())
+    ]
+    pairs["score"] = [
+        _score(vs, dd, date_window_days, ad, tol, w_vendor, w_date, w_amount, date_similarity_floor)
+        for vs, dd, ad in zip(pairs["vendor_sim"].tolist(), pairs["date_diff_days"].tolist(), pairs["amount_diff_cents"].tolist())
+    ]
+    pairs["batch_id"] = batch_id
+    return pairs[CANDIDATE_COLUMNS].reset_index(drop=True)
 
-        for _, pr in p.iterrows():
-            vendor_sim = _vendor_similarity(str(t.get("vendor_canonical","")), str(pr.get("vendor_canonical","")))
-            date_diff = int((pr["date_dt"] - t_date).days)
-            amount_diff = int(int(pr["amount_cents"]) - t_amount)
-            score = _score(vendor_sim, date_diff, date_window_days, amount_diff, amount_tolerance_cents, w_vendor, w_date, w_amount)
-            rows.append({
-                "batch_id": batch_id,
-                "txn_id": t["txn_id"],
-                "pay_id": pr["pay_id"],
-                "vendor_sim": vendor_sim,
-                "date_diff_days": date_diff,
-                "amount_diff_cents": amount_diff,
-                "score": score,
-            })
-
-    return pd.DataFrame(rows)
 
 def choose_matches(
     candidates: pd.DataFrame,
     min_score: float,
 ) -> pd.DataFrame:
+    """Greedy one-to-one assignment: highest score first, each record used once."""
+    cols = ["batch_id","txn_id","pay_id","match_score","match_type","vendor_sim","date_diff_days","amount_diff_cents","matched_at_utc"]
     if candidates.empty:
-        return pd.DataFrame(columns=[
-            "batch_id","txn_id","pay_id","match_score","match_type","vendor_sim","date_diff_days","amount_diff_cents","matched_at_utc"
-        ])
+        return pd.DataFrame(columns=cols)
 
-    cand = candidates.sort_values(["score","vendor_sim"], ascending=[False, False]).reset_index(drop=True)
+    cand = candidates[candidates["score"].astype(float) >= float(min_score)].copy()
+    if cand.empty:
+        return pd.DataFrame(columns=cols)
+    cand["_abs_days"] = cand["date_diff_days"].astype(int).abs()
+    # Deterministic order: score, vendor similarity, closer date, then ids for ties.
+    cand = cand.sort_values(
+        ["score", "vendor_sim", "_abs_days", "txn_id", "pay_id"],
+        ascending=[False, False, True, True, True],
+        kind="mergesort",
+    )
+
     used_txn = set()
     used_pay = set()
     chosen = []
     matched_at = utc_now_iso()
 
-    for _, r in cand.iterrows():
-        if float(r["score"]) < float(min_score):
-            break
-        txn_id = r["txn_id"]
-        pay_id = r["pay_id"]
-        if txn_id in used_txn or pay_id in used_pay:
+    for r in cand.itertuples(index=False):
+        if r.txn_id in used_txn or r.pay_id in used_pay:
             continue
-        used_txn.add(txn_id)
-        used_pay.add(pay_id)
-
-        vendor_sim = float(r["vendor_sim"])
-        date_diff = int(r["date_diff_days"])
-        amount_diff = int(r["amount_diff_cents"])
+        used_txn.add(r.txn_id)
+        used_pay.add(r.pay_id)
+        vendor_sim = float(r.vendor_sim)
+        date_diff = int(r.date_diff_days)
+        amount_diff = int(r.amount_diff_cents)
         chosen.append({
-            "batch_id": r["batch_id"],
-            "txn_id": txn_id,
-            "pay_id": pay_id,
-            "match_score": float(r["score"]),
+            "batch_id": r.batch_id,
+            "txn_id": r.txn_id,
+            "pay_id": r.pay_id,
+            "match_score": float(r.score),
             "match_type": _match_type(vendor_sim, date_diff, amount_diff),
             "vendor_sim": vendor_sim,
             "date_diff_days": date_diff,
@@ -155,7 +190,8 @@ def choose_matches(
             "matched_at_utc": matched_at,
         })
 
-    return pd.DataFrame(chosen)
+    return pd.DataFrame(chosen, columns=cols)
+
 
 def match_all(repo_root: Path, cfg: ProjectConfig, batch_id: Optional[str] = None, export_csv: bool = False) -> Dict[str, int]:
     out_dir = repo_root / cfg.output_dir
@@ -185,6 +221,7 @@ def match_all(repo_root: Path, cfg: ProjectConfig, batch_id: Optional[str] = Non
         w_vendor=mcfg.vendor_weight,
         w_date=mcfg.date_weight,
         w_amount=mcfg.amount_weight,
+        date_similarity_floor=mcfg.date_similarity_floor,
     )
     matches = choose_matches(candidates, min_score=mcfg.min_score)
 

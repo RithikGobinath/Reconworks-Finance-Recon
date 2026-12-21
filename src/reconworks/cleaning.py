@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -18,7 +19,9 @@ from .db import (
 from .util import utc_now_iso, ensure_dir
 
 
+@lru_cache(maxsize=65536)
 def _parse_date_iso(value: str) -> Tuple[Optional[str], str]:
+    # Exports repeat the same few hundred date strings, so parse each one once.
     s = (value or "").strip()
     if not s:
         return None, "empty"
@@ -93,9 +96,11 @@ def clean_source(
     amt_status = []
     notes = []
 
-    for _, row in df.iterrows():
-        d, ds = _parse_date_iso(str(row.get("date_raw", "")))
-        a, astatus = _parse_amount_cents(str(row.get("amount_raw", "")))
+    date_raw = df["date_raw"].tolist() if "date_raw" in df.columns else [""] * len(df)
+    amount_raw = df["amount_raw"].tolist() if "amount_raw" in df.columns else [""] * len(df)
+    for raw_d, raw_a in zip(date_raw, amount_raw):
+        d, ds = _parse_date_iso("" if raw_d is None else str(raw_d))
+        a, astatus = _parse_amount_cents("" if raw_a is None else str(raw_a))
 
         date_vals.append(d or "")
         date_status.append(ds)

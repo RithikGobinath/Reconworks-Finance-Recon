@@ -27,11 +27,19 @@ policy_rules_path = "data/reference/policy_rules.csv"
 [matching]
 date_window_days = 3
 amount_tolerance_cents = 0
-min_score = 0.85
+min_score = 0.80
 low_confidence_threshold = 0.90
 vendor_weight = 0.6
 date_weight = 0.3
 amount_weight = 0.1
+# Share of the date weight a pair keeps at the edge of the date window.
+# 0.5 lets an exact vendor + amount match posted 3 days later still score 0.85.
+date_similarity_floor = 0.5
+
+[exceptions]
+# Informational QA flags (weekend charges, info-level policy rules) stay in qa_flags
+# and the Excel QA sheet, but are kept out of the review queue unless set to true.
+include_info_flags = false
 
 [reporting]
 top_n_vendors = 20

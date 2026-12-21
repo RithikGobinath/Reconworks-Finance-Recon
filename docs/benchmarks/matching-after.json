@@ -1,0 +1,106 @@
+[
+  {
+    "true_pairs": 905,
+    "matched_pairs": 904,
+    "correct_pairs": 894,
+    "precision": 0.9889,
+    "recall": 0.9878,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 20,
+      "DUPLICATE_LIKELY": 12,
+      "LOW_CONFIDENCE_MATCH": 114,
+      "UNMATCHED_TRANSACTION": 96,
+      "UNMATCHED_VENDOR_PAYMENT": 51
+    },
+    "rows_per_side": 1000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.041,
+      "map": 0.013,
+      "clean": 0.035,
+      "normalize": 0.034,
+      "model": 0.044,
+      "qa": 0.025,
+      "match": 0.023,
+      "exceptions": 0.02
+    }
+  },
+  {
+    "true_pairs": 4519,
+    "matched_pairs": 4512,
+    "correct_pairs": 4479,
+    "precision": 0.9927,
+    "recall": 0.9911,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 97,
+      "DUPLICATE_LIKELY": 36,
+      "LOW_CONFIDENCE_MATCH": 615,
+      "UNMATCHED_TRANSACTION": 488,
+      "UNMATCHED_VENDOR_PAYMENT": 257
+    },
+    "rows_per_side": 5000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.163,
+      "map": 0.049,
+      "clean": 0.074,
+      "normalize": 0.133,
+      "model": 0.171,
+      "qa": 0.085,
+      "match": 0.073,
+      "exceptions": 0.079
+    }
+  },
+  {
+    "true_pairs": 18013,
+    "matched_pairs": 17984,
+    "correct_pairs": 17854,
+    "precision": 0.9928,
+    "recall": 0.9912,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 390,
+      "DUPLICATE_LIKELY": 152,
+      "LOW_CONFIDENCE_MATCH": 2605,
+      "UNMATCHED_TRANSACTION": 2016,
+      "UNMATCHED_VENDOR_PAYMENT": 1029
+    },
+    "rows_per_side": 20000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 0.665,
+      "map": 0.182,
+      "clean": 0.3,
+      "normalize": 0.591,
+      "model": 0.768,
+      "qa": 0.411,
+      "match": 0.346,
+      "exceptions": 0.348
+    }
+  },
+  {
+    "true_pairs": 89997,
+    "matched_pairs": 89793,
+    "correct_pairs": 88786,
+    "precision": 0.9888,
+    "recall": 0.9865,
+    "exceptions_by_code": {
+      "AMOUNT_OUTLIER": 1945,
+      "DUPLICATE_LIKELY": 1088,
+      "LOW_CONFIDENCE_MATCH": 12798,
+      "UNMATCHED_TRANSACTION": 10207,
+      "UNMATCHED_VENDOR_PAYMENT": 5204
+    },
+    "rows_per_side": 100000,
+    "seed": 7,
+    "seconds": {
+      "ingest": 3.253,
+      "map": 1.038,
+      "clean": 2.3,
+      "normalize": 4.165,
+      "model": 4.516,
+      "qa": 1.868,
+      "match": 2.04,
+      "exceptions": 2.042
+    }
+  }
+]

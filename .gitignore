@@ -11,3 +11,5 @@ data/raw/*
 
 # Power Query folder drops
 out/pq_drop/
+*.egg-info/
+benchmark.json
